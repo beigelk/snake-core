@@ -1,0 +1,72 @@
+"""Unit tests for snake-core."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+
+import pytest  # noqa: E402
+from snake_core.docs import check_documented, parse_rules, update_readme  # noqa: E402
+from snake_core.paths import ProjectPaths  # noqa: E402
+from snake_core.software import module_env  # noqa: E402
+from snake_core.targets import collect_targets, flatten  # noqa: E402
+
+SMK = '''
+rule documented:
+    """Do one thing.
+
+    More detail.
+    """
+    output: "a"
+
+checkpoint one_line:
+    """Single line docstring."""
+    output: "b"
+
+rule bare:
+    output: "c"
+'''
+
+
+def test_paths():
+    p = ProjectPaths({"project": {"name": "demo", "version": "v1"}}, root="/r")
+    assert p.output_dir == "output/demo_v1"
+    assert p.log("ingest", "fetch", "{dataset}") == "output/demo_v1/logs/ingest/fetch__{dataset}.log"
+    assert p.benchmark("m", "r") == "output/demo_v1/benchmarks/m/r.tsv"
+    assert p.result("m", "x.h5ad") == "output/demo_v1/results/m/x.h5ad"
+
+
+def test_software_modes():
+    cfg = {"software": {"mode": "conda", "env_prefix": "sb"}}
+    assert module_env("ingest", cfg, "/m").conda == "sb-ingest"
+    cfg = {"software": {"mode": "container", "env_prefix": "sb", "registry": "ghcr.io/me", "image_tag": "v1"}}
+    env = module_env("ingest", cfg, "/m")
+    assert env.container == "docker://ghcr.io/me/sb-ingest:v1" and env.conda is None
+    assert module_env("ingest", {"software": {"mode": "conda_yaml"}}, "/m").conda == "/m/ingest/env.yaml"
+    with pytest.raises(ValueError):
+        module_env("x", {"software": {"mode": "pixi"}}, "/m")
+
+
+def test_docs(tmp_path):
+    mod = tmp_path / "demo"
+    mod.mkdir()
+    (mod / "demo.smk").write_text(SMK)
+    (mod / "README.md").write_text("# demo\n<!-- RULES:START -->\n<!-- RULES:END -->\n")
+    rules = parse_rules(mod / "demo.smk")
+    assert [(k, n, s) for k, n, s, _ in rules] == [
+        ("rule", "documented", "Do one thing."),
+        ("checkpoint", "one_line", "Single line docstring."),
+        ("rule", "bare", ""),
+    ]
+    assert check_documented(mod / "demo.smk") == ["bare"]
+    assert update_readme(str(mod))
+    assert "| `documented` | rule | Do one thing. |" in (mod / "README.md").read_text()
+    assert not update_readme(str(mod))
+
+
+def test_collect_targets(tmp_path):
+    mod = tmp_path / "m1"
+    mod.mkdir()
+    (mod / "targets.py").write_text("def targets(config, paths):\n    return [['a', ['b']], 'c', None]\n")
+    assert collect_targets(str(tmp_path), ["m1"], {}, None, verbose=False) == ["a", "b", "c"]
+    assert flatten([("x",), [], ["y"]]) == ["x", "y"]
