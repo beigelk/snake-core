@@ -13,10 +13,11 @@ reaches every pipeline by updating the submodule.
 | `python/snake_core/paths.py` | `ProjectPaths`: the `output/{name}_{version}/{logs,benchmarks,results,reports}` layout |
 | `python/snake_core/targets.py` | `collect_targets()`: builds `rule all` from each module's `targets.py` |
 | `python/snake_core/software.py` | `module_env()`: a module's conda env or container image from `config.software` |
+| `python/snake_core/report.py` | `Report`: builds a report as Markdown and renders HTML, DOCX and a Notion-safe DOCX with pandoc (`pypandoc_binary`) |
 | `python/snake_core/docs.py`, `bin/update_rule_docs.py` | Builds each module README's rule table from rule docstrings and flags undocumented rules |
 | `R/logging.R` | `log_message()`, `redirect_to_log()`, `run_logged()` |
 | `R/io.R` | `plot_pdf_and_png()`, `write_table()`, `replace_ext()` from racer-snake |
-| `docker/conda.Dockerfile` | Builds a module image from its `env.yaml` (used by GitHub Actions) |
+| `docker/conda.Dockerfile` | Builds a module image from its `env.yaml`, or `--build-arg ENV_FILE=env_r.yaml` for a second env (used by GitHub Actions) |
 
 ## Changes from racer-snake
 
@@ -40,6 +41,7 @@ workflow/modules/<module>/
     scripts/         one script per rule
     lib/             helpers used by this module's scripts
     env.yaml         the module's software (conda env and image)
+    env_r.yaml       optional second env (e.g. the module's R scripts); module_env(..., variant="r")
 ```
 
 ## Tests

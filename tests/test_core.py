@@ -43,6 +43,8 @@ def test_software_modes():
     env = module_env("ingest", cfg, "/m")
     assert env.container == "docker://ghcr.io/me/sb-ingest:v1" and env.conda is None
     assert module_env("ingest", {"software": {"mode": "conda_yaml"}}, "/m").conda == "/m/ingest/env.yaml"
+    assert module_env("ingest", {"software": {"mode": "conda_yaml"}}, "/m", "r").conda == "/m/ingest/env_r.yaml"
+    assert module_env("ingest", {"software": {"mode": "conda", "env_prefix": "sb"}}, "/m", "r").conda == "sb-ingest-r"
     with pytest.raises(ValueError):
         module_env("x", {"software": {"mode": "pixi"}}, "/m")
 
@@ -70,3 +72,18 @@ def test_collect_targets(tmp_path):
     (mod / "targets.py").write_text("def targets(config, paths):\n    return [['a', ['b']], 'c', None]\n")
     assert collect_targets(str(tmp_path), ["m1"], {}, None, verbose=False) == ["a", "b", "c"]
     assert flatten([("x",), [], ["y"]]) == ["x", "y"]
+
+
+def test_report_markdown_table_and_notion_limits():
+    import pandas as pd
+
+    from snake_core.report import Report, markdown_table
+
+    df = pd.DataFrame({"a": [1.23456, float("nan")], "b": ["x|y", "z"]})
+    text = markdown_table(df, digits=2)
+    assert "| 1.23 | x/y |" in text and "|  | z |" in text
+    r = Report("T", notion_max_rows=1)
+    r.heading("Deep", 5)
+    r.table(df)
+    assert "##### Deep" in r.markdown() and "### Deep" in r.markdown(notion=True)
+    assert "Showing 1 of 2 rows" in r.markdown(notion=True)
