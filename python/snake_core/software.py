@@ -74,3 +74,24 @@ def module_env(module, config, modules_dir, variant=""):
     if mode == "none":
         return ModuleEnv(conda=None, container=None)
     raise ValueError(f"software.mode must be conda, conda_yaml, container or none (got '{mode}')")
+
+
+def tool_envmodules(tool, config):
+    """Return the environment modules a tool loads, from ``software.envmodules``.
+
+    For software that conda cannot provide (e.g. Cell Ranger). A rule lists
+    them with ``envmodules: *tool_envmodules("cellranger", config)``; Snakemake
+    only loads them with ``--use-envmodules``, which the controller adds
+    whenever ``software.envmodules`` has an entry. Unlike ``module_env`` this
+    does not depend on ``software.mode``.
+
+    Args:
+        tool: Key under ``software.envmodules``, e.g. ``cellranger``.
+        config: Snakemake config dict.
+
+    Returns:
+        A list of module names such as ``["CellRanger/9.0.1"]`` (empty when
+        none are configured).
+    """
+    mods = config.get("software", {}).get("envmodules", {}).get(tool) or []
+    return [mods] if isinstance(mods, str) else list(mods)

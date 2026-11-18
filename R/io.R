@@ -4,7 +4,8 @@
 #
 # Description:
 #   plot_pdf_and_png(), write_table() and replace_ext() from racer-snake's
-#   utils.R, unchanged apart from sourcing logging.R. PNGs are what the
+#   utils.R. plot_pdf_and_png() gained rat-snake's png_only option and
+#   creates the output folder. PNGs are what the
 #   Notion-safe DOCX reports embed.
 #
 # Usage:
@@ -20,26 +21,31 @@
 #' @param height,width Numeric. Aliases that override `h` and `w`.
 #' @param res Numeric. PNG resolution in dpi. Default 600.
 #' @param log Logical. Log the saved paths. Default TRUE.
+#' @param png_only Logical. Skip the PDF (large plots). Default FALSE.
 #'
 #' @return NULL, invisibly. Writes `filename.pdf` and `filename.png`.
 plot_pdf_and_png <- function(plot, filename, h = NULL, w = NULL, height = NULL,
-                             width = NULL, res = 600, log = TRUE) {
+                             width = NULL, res = 600, log = TRUE, png_only = FALSE) {
   h <- if (!is.null(height)) height else h
   w <- if (!is.null(width)) width else w
   if (is.null(h) || is.null(w)) stop("You must supply height/width (h/w or height/width).")
 
   tryCatch({
-    pdf_file <- paste0(filename, ".pdf")
-    grDevices::pdf(pdf_file, height = h, width = w)
-    print(plot)
-    grDevices::dev.off()
+    dir.create(dirname(filename), recursive = TRUE, showWarnings = FALSE)
+    pdf_file <- NULL
+    if (!isTRUE(png_only)) {
+      pdf_file <- paste0(filename, ".pdf")
+      grDevices::pdf(pdf_file, height = h, width = w)
+      print(plot)
+      grDevices::dev.off()
+    }
 
     png_file <- paste0(filename, ".png")
     grDevices::png(png_file, height = h, width = w, res = res, units = "in")
     print(plot)
     grDevices::dev.off()
 
-    if (isTRUE(log)) log_message(sprintf("Saved plot to %s and %s", pdf_file, png_file), "PLOT")
+    if (isTRUE(log)) log_message(sprintf("Saved plot to %s", paste(c(pdf_file, png_file), collapse = " and ")), "PLOT")
   }, error = function(e) {
     log_message(sprintf("Could not write plot: %s", filename), "ERROR")
     log_message(e$message, "ERROR")

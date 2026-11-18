@@ -87,3 +87,12 @@ def test_report_markdown_table_and_notion_limits():
     r.table(df)
     assert "##### Deep" in r.markdown() and "### Deep" in r.markdown(notion=True)
     assert "Showing 1 of 2 rows" in r.markdown(notion=True)
+
+
+def test_tool_envmodules():
+    from snake_core.software import tool_envmodules
+
+    assert tool_envmodules("cellranger", {}) == []
+    cfg = {"software": {"envmodules": {"cellranger": "CellRanger/9.0.1", "r": ["gcc", "R/4.5.3"]}}}
+    assert tool_envmodules("cellranger", cfg) == ["CellRanger/9.0.1"]
+    assert tool_envmodules("r", cfg) == ["gcc", "R/4.5.3"]

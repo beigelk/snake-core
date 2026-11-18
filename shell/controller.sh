@@ -25,7 +25,8 @@
 #   - Each run gets its own timestamped log (latest.log points at the newest)
 #     instead of overwriting the last one.
 #   - The exit status is Snakemake's, so PASS is only printed on success.
-#   - software.mode in the config picks --sdm (conda / apptainer / none).
+#   - software.mode in the config picks --sdm (conda / apptainer / none), and
+#     software.envmodules adds --use-envmodules.
 # ──────────────────────────────────────────────────────────────────────────────
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -77,6 +78,10 @@ snake_sdm_args() {
             die "software.mode must be conda, conda_yaml, container or none (got '$mode')"
             ;;
     esac
+    # Tools outside conda (e.g. Cell Ranger) can come from environment modules
+    if [[ "$(yq -r '(.software.envmodules // {}) | length' "$config")" != "0" ]]; then
+        args+=" --use-envmodules"
+    fi
     echo "$args"
 }
 
