@@ -31,9 +31,10 @@
 #     cache are in the pipeline folder, not /tmp, ~/.cache and ~/.apptainer,
 #     so runs do not fill the home quota; a warning says when conda keeps
 #     envs or packages under $HOME.
-#   - With -e slurm, Slurm job names start with the pipeline and project
-#     (--slurm-jobname-prefix), and "-r jobs" lists the project's Slurm jobs
-#     with the rule and wildcards of each one.
+#   - With -e slurm, --slurm-jobname-prefix is <pipeline>_<project>; a
+#     pipeline that calls snake_core.slurm_names.name_slurm_jobs names each
+#     job <rule>.<wildcards>.<pipeline>_<project> instead. "-r jobs" lists the
+#     project's Slurm jobs.
 # ──────────────────────────────────────────────────────────────────────────────
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,19 +65,25 @@ snake_slurm_prefix() {
 }
 
 # snake_jobs PREFIX
-#   List the user's Slurm jobs whose name starts with PREFIX. The Slurm
-#   executor names every job of a run "<prefix>_<run id>" (it tracks jobs by
-#   that name, so it cannot be set per job) and writes the rule and wildcards
-#   to the job comment ("rule_<rule>_wildcards_<values>"), shown here as RULE.
+#   List the user's queued and running Slurm jobs of this project: those named
+#   "<rule>.<wildcards>.<PREFIX>" (see python/snake_core/slurm_names.py) or,
+#   if a pipeline does not rename its jobs, "<PREFIX>_<run id>".
 snake_jobs() {
     local prefix="$1"
     command -v squeue >/dev/null 2>&1 || die "'squeue' is not on PATH (run this on the cluster)"
     squeue -u "${USER:-$(id -un)}" --noheader --format '%i|%T|%M|%l|%C|%m|%R|%j|%k' |
         awk -F'|' -v p="$prefix" '
-            BEGIN { printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", "JOBID", "STATE", "TIME", "LIMIT", "CPUS", "MEM", "NODE/REASON", "RULE (wildcards)" }
-            index($8, p) == 1 {
-                rule = $9; sub(/^rule_/, "", rule); sub(/_wildcards_/, "  ", rule)
-                printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", $1, $2, $3, $4, $5, $6, $7, rule
+            BEGIN { printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", "JOBID", "STATE", "TIME", "LIMIT", "CPUS", "MEM", "NODE/REASON", "JOB NAME" }
+            {
+                name = $8; s = "." p
+                if (index(name, p "_") == 1) {
+                    name = $9; sub(/^rule_/, "", name); sub(/_wildcards_/, " ", name)
+                } else if (length(name) < length(s) || substr(name, length(name) - length(s) + 1) != s) {
+                    next
+                } else {
+                    name = substr(name, 1, length(name) - length(s))
+                }
+                printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", $1, $2, $3, $4, $5, $6, $7, name
                 n++
             }
             END { if (!n) print "(no running or queued jobs for " p ")" }'

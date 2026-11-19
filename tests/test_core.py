@@ -96,3 +96,30 @@ def test_tool_envmodules():
     cfg = {"software": {"envmodules": {"cellranger": "CellRanger/9.0.1", "r": ["gcc", "R/4.5.3"]}}}
     assert tool_envmodules("cellranger", cfg) == ["CellRanger/9.0.1"]
     assert tool_envmodules("r", cfg) == ["gcc", "R/4.5.3"]
+
+
+def test_slurm_job_name():
+    from types import SimpleNamespace
+
+    from snake_core.slurm_names import slurm_job_name
+
+    def job(name, wildcards=(), group=False):
+        return SimpleNamespace(name=name, wildcards=list(wildcards), is_group=lambda: group)
+
+    prefix = "rat-snake_proj_v1"
+    assert slurm_job_name(job("cellranger_multi", ["d1", "25_13_1205"]), prefix) == (
+        "cellranger_multi.d1.25_13_1205.rat-snake_proj_v1"
+    )
+    assert slurm_job_name(job("merge_samples"), prefix) == "merge_samples.rat-snake_proj_v1"
+    assert slurm_job_name(job("dotplot", ["d1", "T cells,x"]), prefix) == "dotplot.d1.T_cells_x.rat-snake_proj_v1"
+    assert slurm_job_name(job("soupx", ["d1", "S1"]), prefix, array=True) == "soupx.rat-snake_proj_v1"
+    assert slurm_job_name(job("g1", group=True), prefix) == "group_g1.rat-snake_proj_v1"
+
+
+def test_name_slurm_jobs_patches_plugin():
+    slurm = pytest.importorskip("snakemake_executor_plugin_slurm")
+    from snake_core.slurm_names import name_slurm_jobs
+
+    assert name_slurm_jobs("pipe_proj_v1")
+    assert "--user" in slurm.query_job_status_sacct("x") and "--name" not in slurm.query_job_status_sacct("x")
+    assert "--user" in slurm.query_job_status_squeue("x")
