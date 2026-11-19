@@ -27,6 +27,8 @@
 #   - The exit status is Snakemake's, so PASS is only printed on success.
 #   - software.mode in the config picks --sdm (conda / apptainer / none), and
 #     software.envmodules adds --use-envmodules.
+#   - TMPDIR (tmp/) and XDG_CACHE_HOME (.snakemake/cache/) are in the pipeline
+#     folder, not /tmp and ~/.cache, so jobs do not fill the home quota.
 # ──────────────────────────────────────────────────────────────────────────────
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -120,6 +122,13 @@ snake_main() {
 
     export TMPDIR="${TMPDIR_OVERRIDE:-$PWD/tmp}"
     mkdir -p "$TMPDIR"
+    # Snakemake (and the tools it runs) keep caches under XDG_CACHE_HOME, which
+    # defaults to ~/.cache. Every job adds a source-cache folder there, and jobs
+    # that are cancelled never remove theirs, which can fill a small home
+    # quota. Keep caches in the pipeline folder instead (CACHE_DIR_OVERRIDE
+    # picks another place).
+    export XDG_CACHE_HOME="${CACHE_DIR_OVERRIDE:-$PWD/.snakemake/cache}"
+    mkdir -p "$XDG_CACHE_HOME"
     export SNAKE_CORE="$CORE_DIR"
     export PYTHONPATH="${CORE_DIR}/python${PYTHONPATH:+:$PYTHONPATH}"
 
