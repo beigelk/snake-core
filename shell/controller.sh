@@ -13,7 +13,7 @@
 #
 # Flags (same as racer-snake):
 #   -c, --config FILE      config YAML (required)
-#   -r, --runtype MODE     run | dry-run (default) | unlock | report
+#   -r, --runtype MODE     run | dry-run (default) | unlock | report | jobs
 #   -e, --executor NAME    local (default) | slurm, i.e. a folder in PROFILES_DIR
 #   -s, --skip-env         do not source envs/conda_setup.sh (use the active env)
 #   --                     everything after this goes to snakemake unchanged
@@ -31,6 +31,9 @@
 #     cache are in the pipeline folder, not /tmp, ~/.cache and ~/.apptainer,
 #     so runs do not fill the home quota; a warning says when conda keeps
 #     envs or packages under $HOME.
+#   - With -e slurm, Slurm job names start with the pipeline and project
+#     (--slurm-jobname-prefix), and "-r jobs" lists the project's Slurm jobs
+#     with the rule and wildcards of each one.
 # ──────────────────────────────────────────────────────────────────────────────
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,13 +43,43 @@ source "${CORE_DIR}/shell/log.sh"
 #   Print the usage text.
 snake_usage() {
     cat <<EOF
-Usage: $0 -c <config.yaml> [-r run|dry-run|unlock|report] [-e local|slurm] [-s] [-- <snakemake args>]
+Usage: $0 -c <config.yaml> [-r run|dry-run|unlock|report|jobs] [-e local|slurm] [-s] [-- <snakemake args>]
 
 Examples:
   bash $0 -c config/config.yaml                      # dry run, local
   bash $0 -c config/config.yaml -r run -e slurm
   bash $0 -c config/config.yaml -r run -- --until merge_samples
+  bash $0 -c config/config.yaml -r jobs              # this project's Slurm jobs
 EOF
+}
+
+# snake_slurm_prefix PIPELINE PROJECT
+#   Echo the Slurm job name prefix: "<pipeline>_<project>" with characters
+#   other than letters, digits, _ and - replaced by _, cut to 50 characters
+#   (the limits of the Slurm executor's --slurm-jobname-prefix).
+snake_slurm_prefix() {
+    local prefix="${1}_${2}"
+    prefix="${prefix//[^A-Za-z0-9_-]/_}"
+    echo "${prefix:0:50}"
+}
+
+# snake_jobs PREFIX
+#   List the user's Slurm jobs whose name starts with PREFIX. The Slurm
+#   executor names every job of a run "<prefix>_<run id>" (it tracks jobs by
+#   that name, so it cannot be set per job) and writes the rule and wildcards
+#   to the job comment ("rule_<rule>_wildcards_<values>"), shown here as RULE.
+snake_jobs() {
+    local prefix="$1"
+    command -v squeue >/dev/null 2>&1 || die "'squeue' is not on PATH (run this on the cluster)"
+    squeue -u "${USER:-$(id -un)}" --noheader --format '%i|%T|%M|%l|%C|%m|%R|%j|%k' |
+        awk -F'|' -v p="$prefix" '
+            BEGIN { printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", "JOBID", "STATE", "TIME", "LIMIT", "CPUS", "MEM", "NODE/REASON", "RULE (wildcards)" }
+            index($8, p) == 1 {
+                rule = $9; sub(/^rule_/, "", rule); sub(/_wildcards_/, "  ", rule)
+                printf "%-12s %-9s %-11s %-11s %-4s %-7s %-20s %s\n", $1, $2, $3, $4, $5, $6, $7, rule
+                n++
+            }
+            END { if (!n) print "(no running or queued jobs for " p ")" }'
 }
 
 # snake_profile_dir EXECUTOR
@@ -129,7 +162,16 @@ snake_main() {
 
     [[ -n "$config" ]] || { snake_usage; die "Missing -c argument"; }
     [[ -f "$config" ]] || die "File not found: $config"
-    case "$runtype" in run|dry-run|unlock|report) ;; *) die "Invalid runtype: $runtype (allowed: run, dry-run, unlock, report)" ;; esac
+    case "$runtype" in run|dry-run|unlock|report|jobs) ;; *) die "Invalid runtype: $runtype (allowed: run, dry-run, unlock, report, jobs)" ;; esac
+
+    if [[ "$runtype" == jobs ]]; then
+        command -v yq >/dev/null 2>&1 || die "'yq' is required but not installed."
+        local name version
+        name=$(yq -r '.project.name // ""' "$config" | xargs)
+        version=$(yq -r '.project.version // "v0.1.0"' "$config" | xargs)
+        snake_jobs "$(snake_slurm_prefix "$PIPELINE_NAME" "${name}_${version}")"
+        return
+    fi
 
     # Environment that runs Snakemake
     if [[ "$skip_env" == false && -f envs/conda_setup.sh ]]; then
@@ -197,6 +239,12 @@ snake_main() {
     local extra=""
     if [[ ${#snakemake_args[@]} -gt 0 ]]; then
         extra=$(printf '%q ' "${snakemake_args[@]}")
+    fi
+    # Slurm job names: "<pipeline>_<project>_<run id>", unless set already
+    if [[ "$executor" == slurm && " ${snakemake_args[*]} " != *" --slurm-jobname-prefix"* ]] \
+        && ! grep -q '^slurm-jobname-prefix' "${profile_dir}/config.yaml" 2>/dev/null; then
+        extra+="--slurm-jobname-prefix $(snake_slurm_prefix "$PIPELINE_NAME" "$project") "
+        log "INFO" "    Slurm jobs  : $(snake_slurm_prefix "$PIPELINE_NAME" "$project")_<run id> (list them with -r jobs)"
     fi
     local cmd="snakemake --snakefile '${SNAKEFILE}' --profile '${profile_dir}' --configfile '${config}' ${run_flags} ${mode_flags} --printshellcmds --keep-incomplete ${extra}"
 
