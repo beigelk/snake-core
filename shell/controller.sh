@@ -202,6 +202,18 @@ snake_main() {
     export APPTAINER_CACHEDIR="${APPTAINER_CACHEDIR:-$XDG_CACHE_HOME/apptainer}"
     export SINGULARITY_CACHEDIR="${SINGULARITY_CACHEDIR:-$APPTAINER_CACHEDIR}"
     snake_warn_home_conda
+    # R in the conda envs / images only uses its own packages: R_LIBS and
+    # R_LIBS_USER (e.g. from `module load R`, ~/.bashrc, or the default
+    # ~/R/<platform>-library/<version>) would put packages built for another
+    # R first on .libPaths() and break loading (e.g. "unable to load shared
+    # object .../magrittr.so"). software.r_library still adds a library on
+    # purpose. Set KEEP_R_LIBS=1 to keep them.
+    if [[ "$(yq -r '.software.mode // "conda"' "$config")" != none && -z "${KEEP_R_LIBS:-}" ]]; then
+        [[ -n "${R_LIBS:-}${R_LIBS_USER:-}" ]] && log "INFO" "Ignoring R_LIBS/R_LIBS_USER from your shell so R uses the conda env's packages (KEEP_R_LIBS=1 keeps them)"
+        unset R_LIBS
+        # a folder that does not exist: R then skips the user library
+        export R_LIBS_USER="$PWD/.snakemake/no-r-user-library"
+    fi
     export SNAKE_CORE="$CORE_DIR"
     export PYTHONPATH="${CORE_DIR}/python${PYTHONPATH:+:$PYTHONPATH}"
 

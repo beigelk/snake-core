@@ -51,7 +51,8 @@ debug_object_path <- function(log_path) {
 #'   - `seed` (default 42)
 #'   - `debug` (default FALSE): save the Snakemake object
 #'   - `r_options$future_globals_gb` (default 200): `future.globals.maxSize`
-#'   - `software$r_library`: extra library put first on `.libPaths()`
+#'   - `software$r_library`: extra library put first on `.libPaths()` (it must
+#'     be built for the env's R version; null uses only the env's packages)
 #'
 #' @param smk The `snakemake` object Snakemake defines for the script.
 #' @param log Logical. Redirect output to `smk@log[[1]]`. Default TRUE.
@@ -67,7 +68,11 @@ snake_init <- function(smk, log = TRUE) {
   }
 
   lib <- cfg$software$r_library
-  if (!is.null(lib) && nzchar(lib)) .libPaths(c(lib, .libPaths()))
+  if (!is.null(lib) && nzchar(lib)) {
+    message("software.r_library: using packages from ", lib, " before the env's own; ",
+            "packages built for another R version there fail to load (set it to null to use only the env)")
+    .libPaths(c(lib, .libPaths()))
+  }
 
   if (isTRUE(cfg$debug) && !is.null(log_path)) {
     obj <- debug_object_path(log_path)
