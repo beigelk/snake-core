@@ -27,8 +27,10 @@
 #   - The exit status is Snakemake's, so PASS is only printed on success.
 #   - software.mode in the config picks --sdm (conda / apptainer / none), and
 #     software.envmodules adds --use-envmodules.
-#   - TMPDIR (tmp/) and XDG_CACHE_HOME (.snakemake/cache/) are in the pipeline
-#     folder, not /tmp and ~/.cache, so jobs do not fill the home quota.
+#   - TMPDIR (tmp/), XDG_CACHE_HOME (.snakemake/cache/) and the Apptainer
+#     cache are in the pipeline folder, not /tmp, ~/.cache and ~/.apptainer,
+#     so runs do not fill the home quota; a warning says when conda keeps
+#     envs or packages under $HOME.
 # ──────────────────────────────────────────────────────────────────────────────
 
 CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -87,6 +89,23 @@ snake_sdm_args() {
     echo "$args"
 }
 
+# snake_warn_home_conda
+#   Warn when conda keeps envs or packages under $HOME (often a small, shared
+#   quota). Both can be moved with envs_dirs / pkgs_dirs in ~/.condarc.
+snake_warn_home_conda() {
+    command -v conda >/dev/null 2>&1 || return 0
+    local first_env first_pkg
+    first_env=$(conda config --show envs_dirs 2>/dev/null | awk '/^ *- /{print $2; exit}')
+    first_pkg=$(conda config --show pkgs_dirs 2>/dev/null | awk '/^ *- /{print $2; exit}')
+    for d in "$first_env" "$first_pkg"; do
+        if [[ -n "$d" && "$d" == "$HOME"* ]]; then
+            log "WARN" "conda writes envs/packages under your home folder (${d}). To move them, add to ~/.condarc:"
+            log "WARN" "  envs_dirs: [/path/with/space/conda/envs]   pkgs_dirs: [/path/with/space/conda/pkgs]"
+            return 0
+        fi
+    done
+}
+
 # snake_main ARGS...
 #   Parse flags, set up the environment and run Snakemake.
 snake_main() {
@@ -129,6 +148,11 @@ snake_main() {
     # picks another place).
     export XDG_CACHE_HOME="${CACHE_DIR_OVERRIDE:-$PWD/.snakemake/cache}"
     mkdir -p "$XDG_CACHE_HOME"
+    # Images pulled for software.mode: container (Apptainer/Singularity cache
+    # in ~/.apptainer otherwise); a cache dir you already set is kept
+    export APPTAINER_CACHEDIR="${APPTAINER_CACHEDIR:-$XDG_CACHE_HOME/apptainer}"
+    export SINGULARITY_CACHEDIR="${SINGULARITY_CACHEDIR:-$APPTAINER_CACHEDIR}"
+    snake_warn_home_conda
     export SNAKE_CORE="$CORE_DIR"
     export PYTHONPATH="${CORE_DIR}/python${PYTHONPATH:+:$PYTHONPATH}"
 
