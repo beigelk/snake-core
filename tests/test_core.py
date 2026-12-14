@@ -123,3 +123,38 @@ def test_name_slurm_jobs_patches_plugin():
     assert name_slurm_jobs("pipe_proj_v1")
     assert "--user" in slurm.query_job_status_sacct("x") and "--name" not in slurm.query_job_status_sacct("x")
     assert "--user" in slurm.query_job_status_squeue("x")
+
+
+def test_rule_report_from_records(tmp_path):
+    import json
+
+    from snake_core.rule_reports import legend_from_name, load_records, rule_report, script_description
+
+    root = tmp_path / "out"
+    (root / "records" / "analysis").mkdir(parents=True)
+    res = root / "results" / "analysis" / "de" / "CD4"
+    res.mkdir(parents=True)
+    (res / "CD4__results_filtered.tsv").write_text("gene\tlog2fc\nA\t1.5\nB\t-2\n")
+    (res / "CD4__extra_table.tsv").write_text("x\n1\n")
+    script = tmp_path / "de.R"
+    script.write_text("# Purpose: Test DE.\n#\n# Description:\n#   Dev notes.\n#\n# Methods:\n#   Genes were\n#   tested.\n# Inputs: x\nlibrary(x)\n")
+    for ct, alpha in (("CD4", 0.05), ("CD8", 0.1)):
+        rec = {"module": "analysis", "rule": "de", "job": f"de_{ct}", "status": "finished",
+               "wildcards": {"celltype": ct}, "params": {"de": {"method": "wilcox", "genes": ["A", "B"]}, "alpha": alpha},
+               "input": {"obj": str(root / "obj.qs2")}, "output": {"dir": str(res) if ct == "CD4" else ""},
+               "script": str(script), "r_version": "4.5.1", "packages": {"Seurat": "5.1.0"},
+               "items": [{"type": "table", "path": str(res / "CD4__results_filtered.tsv"),
+                          "caption": "Significant genes."}] if ct == "CD4" else []}
+        (root / "records" / "analysis" / f"de_{ct}.json").write_text(json.dumps(rec))
+    (root / "records" / "analysis" / "running.json").write_text(json.dumps({"status": "running"}))
+
+    recs = load_records(str(root))
+    assert len(recs) == 2
+    assert script_description(str(script)) == "Genes were tested."
+    assert legend_from_name("a/CD4__extra_table.tsv") == "CD4: extra table"
+    md = rule_report(recs, str(root), docstring="Differential expression.").markdown()
+    assert "Differential expression." in md and "Genes were tested." in md and "Dev notes" not in md
+    assert "`de.method`: wilcox" in md and "`de.genes`: A, B" in md and "`alpha`: 0.1" in md
+    assert "Table 1. Significant genes. (2 rows; `results/analysis/de/CD4/CD4__results_filtered.tsv`)" in md
+    assert "Table 2. CD4: extra table" in md
+    assert "obj.qs2" in md and "| Seurat | 5.1.0 |" in md

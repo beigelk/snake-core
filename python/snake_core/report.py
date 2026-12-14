@@ -142,7 +142,8 @@ class Report:
 
         out_dir = os.path.dirname(os.path.abspath(prefix))
         fig_dir = os.path.join(out_dir, "figures")
-        os.makedirs(fig_dir, exist_ok=True)
+        if self._figures:
+            os.makedirs(fig_dir, exist_ok=True)
         for src, name in self._figures:
             shutil.copyfile(src, os.path.join(fig_dir, name))
 

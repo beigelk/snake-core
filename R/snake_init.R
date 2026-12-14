@@ -6,7 +6,9 @@
 #   Replaces the block every pipeline script used to copy: open the log,
 #   source the shared helpers, set the seed and memory options, and (when the
 #   config says `debug: true`) save the `snakemake` object so the script can
-#   be re-run by hand in an interactive R session.
+#   be re-run by hand in an interactive R session. It also writes the job's
+#   standalone copy (reproduce/, export.R) and starts its record for the
+#   per-rule methods reports (records/, record.R).
 #
 # Usage (top of a script run through Snakemake's `script:` directive):
 #   source(file.path(Sys.getenv("SNAKE_CORE"), "R", "snake_init.R"))
@@ -25,6 +27,8 @@
 
 source(file.path(.snake_core_dir(), "R", "logging.R"))
 source(file.path(.snake_core_dir(), "R", "io.R"))
+source(file.path(.snake_core_dir(), "R", "record.R"))
+source(file.path(.snake_core_dir(), "R", "export.R"))
 
 
 #' Path of the saved Snakemake object for a job
@@ -53,6 +57,8 @@ debug_object_path <- function(log_path) {
 #'   - `r_options$future_globals_gb` (default 200): `future.globals.maxSize`
 #'   - `software$r_library`: extra library put first on `.libPaths()` (it must
 #'     be built for the env's R version; null uses only the env's packages)
+#'   - `export$r_scripts` (default TRUE): write reproduce/<module>/<job>.R
+#'   - `export$reports` (default TRUE): keep records/<module>/<job>.json
 #'
 #' @param smk The `snakemake` object Snakemake defines for the script.
 #' @param log Logical. Redirect output to `smk@log[[1]]`. Default TRUE.
@@ -79,6 +85,19 @@ snake_init <- function(smk, log = TRUE) {
     dir.create(dirname(obj), recursive = TRUE, showWarnings = FALSE)
     saveRDS(smk, obj)
     log_message(sprintf("Saved Snakemake object to %s", obj), "DEBUG")
+  }
+
+  loc <- if (!is.null(log_path)) job_location(log_path) else NULL
+  if (!is.null(loc)) {
+    script <- tryCatch(running_script(smk), error = function(e) NULL)
+    if (!identical(cfg$export$reports, FALSE)) {
+      tryCatch(start_job_record(smk, loc, script),
+               error = function(e) log_message(paste("No job record:", conditionMessage(e)), "WARN"))
+    }
+    if (!identical(cfg$export$r_scripts, FALSE)) {
+      tryCatch(export_r_job(smk, loc),
+               error = function(e) log_message(paste("No standalone copy:", conditionMessage(e)), "WARN"))
+    }
   }
 
   seed <- if (is.null(cfg$seed)) 42 else cfg$seed
