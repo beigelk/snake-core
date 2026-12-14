@@ -76,10 +76,15 @@ def script_description(path):
                 sections[current].append(body.strip())
     text = sections.get("Methods") or sections.get("Purpose") or []
     paras = re.split(r"\n\s*\n", "\n".join(text).strip())
-    out = "\n\n".join(" ".join(p.split()) for p in paras if p.strip())
+    out = "\n\n".join(_join_lines(p) for p in paras if p.strip())
     if out and not sections.get("Methods") and not out.endswith("."):
         out += "."
     return out
+
+
+def _join_lines(text):
+    """One line from a wrapped paragraph; a word split at a hyphen is joined back."""
+    return re.sub(r"(?<=[A-Za-z])- (?=[a-z])", "-", " ".join(text.split()))
 
 
 def _py_description(path):
@@ -94,7 +99,7 @@ def _py_description(path):
     m = re.search(r"^Methods:[ \t]*\n?(.*?)(?=^\S[^\n]*:\s*$|^[A-Z][a-z]+:\s|\Z)", doc, re.M | re.S)
     if m:
         paras = re.split(r"\n\s*\n", m.group(1).strip())
-        return "\n\n".join(" ".join(p.split()) for p in paras if p.strip())
+        return "\n\n".join(_join_lines(p) for p in paras if p.strip())
     first = doc.strip().split("\n\n")[0]
     first = " ".join(first.split())
     first = re.sub(r"^\w+: ", "", first)  # "rule_name: what it does"
@@ -135,7 +140,8 @@ def _short(value, limit=300):
 def _rel(path, root):
     """Paths under root made relative to it, in strings, lists and dicts."""
     if isinstance(path, str):
-        return os.path.relpath(path, root) if path.startswith(root.rstrip("/") + "/") else path
+        full = os.path.abspath(path) if path and not path.startswith("/") else path
+        return os.path.relpath(full, root) if full.startswith(root.rstrip("/") + "/") else path
     if isinstance(path, list):
         return [_rel(x, root) for x in path]
     if isinstance(path, dict):
@@ -155,7 +161,7 @@ def _files(paths, exts):
                     found += sorted(glob.glob(os.path.join(q, "**", f"*{ext}"), recursive=True))
             elif q.endswith(exts) and os.path.exists(q):
                 found.append(q)
-    return list(dict.fromkeys(os.path.normpath(f) for f in found))
+    return list(dict.fromkeys(os.path.abspath(f) for f in found))
 
 
 def _read_table(path):
@@ -243,7 +249,7 @@ def rule_report(records, root, docstring="", project="", max_rows=15, max_figure
         outputs = list((rec.get("output") or {}).values())
         figs = [(i["path"], i.get("caption")) for i in items if i.get("type") == "figure"]
         tabs = [(i["path"], i.get("caption")) for i in items if i.get("type") == "table"]
-        known = {os.path.normpath(p) for p, _ in figs + tabs if p}
+        known = {os.path.abspath(p) for p, _ in figs + tabs if p}
         figs += [(f, None) for f in _files(outputs, (".png",)) if f not in known]
         tabs += [(f, None) for f in _files(outputs, (".tsv",)) if f not in known]
         figs.sort(key=lambda x: not x[1])  # those with a written legend first
@@ -286,6 +292,7 @@ def build_rule_reports(root, out_dir, docstrings=None, formats=("html", "docx", 
         Dict of format -> written path of the index.
     """
     docstrings = docstrings or {}
+    root = os.path.abspath(root)
     records = load_records(root)
     groups = {}
     for rec in records:

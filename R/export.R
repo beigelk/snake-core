@@ -88,8 +88,12 @@ r_code <- function(x, root, var = "OUT", indent = "  ") {
   if (is.character(x)) {
     prefix <- paste0(root, "/")
     one <- function(s) {
-      if (!is.na(s) && (identical(s, root) || startsWith(s, prefix))) {
-        rel <- substring(s, nchar(prefix) + 1)
+      full <- s
+      if (!is.na(s) && nzchar(s) && !startsWith(s, "/") && !grepl("\n", s, fixed = TRUE)) {
+        full <- file.path(getwd(), sub("^\\./", "", s))  # relative paths, as Snakemake gives them
+      }
+      if (!is.na(s) && (identical(full, root) || startsWith(full, prefix))) {
+        rel <- substring(full, nchar(prefix) + 1)
         if (!nzchar(rel)) var else sprintf("file.path(%s, %s)", var, deparse(rel))
       } else {
         deparse(s)
@@ -165,6 +169,9 @@ export_r_job <- function(smk, loc) {
     "",
     sprintf("OUT <- %s", deparse(root)),
     "RERUN <- file.path(OUT, \"rerun\")",
+    "# The folder the pipeline ran in: relative paths in its tables are relative to it",
+    sprintf("WORKDIR <- %s", deparse(getwd())),
+    "if (dir.exists(WORKDIR)) setwd(WORKDIR)",
     "Sys.setenv(SNAKE_CORE = file.path(OUT, \"reproduce\", \"core\"))",
     "",
     "# The same class Snakemake defines for R scripts",

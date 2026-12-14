@@ -84,16 +84,36 @@ def _write_record():
     os.replace(tmp, _JOB["file"])
 
 
-def _packages():
-    """Versions of the third-party packages the script imported."""
+def _imported_names(script):
+    """Top-level module names a script imports (None if it cannot be read)."""
+    import ast
+
+    try:
+        with open(script) as fh:
+            tree = ast.parse(fh.read())
+    except (OSError, SyntaxError, ValueError, TypeError):
+        return None
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def _packages(script=None):
+    """Versions of the third-party packages the script imports (all imported ones if unknown)."""
     try:
         from importlib.metadata import packages_distributions, version
     except ImportError:  # Python < 3.10
         return {}
     dists = packages_distributions()
+    wanted = _imported_names(script) if script else None
+    tops = wanted if wanted else {m.split(".")[0] for m in list(sys.modules)}
     out = {}
-    for top in sorted({m.split(".")[0] for m in list(sys.modules)}):
-        if top.startswith("_") or top in ("snake_core",):
+    for top in sorted(tops):
+        if top.startswith("_") or top in ("snake_core",) or top not in sys.modules:
             continue
         for dist in dists.get(top, []):
             try:
@@ -108,7 +128,7 @@ def _finish():
         return
     _JOB["record"]["status"] = "failed" if getattr(sys, "last_type", None) or _JOB.get("failed") else "finished"
     _JOB["record"]["finished"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    _JOB["record"]["packages"] = _packages()
+    _JOB["record"]["packages"] = _packages(_JOB["record"].get("script"))
     try:
         _write_record()
     except OSError:
@@ -164,10 +184,11 @@ def py_code(x, root, var="OUT", indent=0):
     """Python code for a value; paths under ``root`` become ``os.path.join(var, ...)``."""
     pad = " " * (indent + 4)
     if isinstance(x, str):
-        if x == root:
+        full = os.path.abspath(x) if x and not x.startswith("/") and "\n" not in x else x
+        if full == root:
             return var
-        if x.startswith(root.rstrip("/") + "/"):
-            return f"os.path.join({var}, {os.path.relpath(x, root)!r})"
+        if full.startswith(root.rstrip("/") + "/"):
+            return f"os.path.join({var}, {os.path.relpath(full, root)!r})"
         return repr(x)
     if isinstance(x, dict):
         if not x:
@@ -298,6 +319,10 @@ def export_py_job(smk, loc, script):
         "",
         f"OUT = {root!r}",
         'RERUN = os.path.join(OUT, "rerun")',
+        "# The folder the pipeline ran in: relative paths in its tables are relative to it",
+        f"WORKDIR = {os.getcwd()!r}",
+        "if os.path.isdir(WORKDIR):",
+        "    os.chdir(WORKDIR)",
         'sys.path.insert(0, os.path.join(OUT, "reproduce", "core", "python"))',
         _SHIM,
         "snakemake = Snakemake(",

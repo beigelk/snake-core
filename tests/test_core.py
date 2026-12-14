@@ -197,6 +197,8 @@ def test_python_job_export_runs(tmp_path):
         config = {"project": {"name": "p"}, "export": {}}
         scriptdir = str(scripts)
 
+    assert job.py_code("out/p/x.tsv", os.path.abspath("out/p")) == "os.path.join(OUT, 'x.tsv')"
+    assert job.py_code("other", os.path.abspath("out/p")) == "'other'"
     loc = job.job_location(Smk.log[0])
     assert loc == {"root": root, "module": "m", "job": "s__S1"}
     job.start_job_record(Smk, loc, str(script))
