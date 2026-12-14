@@ -20,14 +20,16 @@ reaches every pipeline by updating the submodule.
 | `R/snake_init.R` | `snake_init(snakemake)`: the start of every R script (log, seed, memory option, optional extra library, saves the Snakemake object to `debug/` when `debug: true`, starts the job record and the standalone copy below) |
 | `R/export.R` | `export_r_job()`: writes `reproduce/<module>/<job>.R`, a standalone copy of each R job with every input, output, param and config value written out (config `export.r_scripts`) |
 | `R/record.R` | `start_job_record()`, `record_figure()`, `record_table()`, `record_note()`: `records/<module>/<job>.json` with the job's settings, package versions and its figures and tables with legends (config `export.reports`) |
+| `python/snake_core/job.py` | `start_job(snakemake)`: the start of a Python script (log, job record, standalone `reproduce/<module>/<job>.py`), with `record_figure()`, `record_table()`, `record_note()` |
 | `python/snake_core/rule_reports.py` | `build_rule_reports()`: one methods-style report per rule from the records (HTML, Word, Notion-ready Word), plus an index |
 | `docker/conda.Dockerfile` | Builds a module image from its `env.yaml`, or `--build-arg ENV_FILE=env_r.yaml` for a second env (used by GitHub Actions); runs `<env>.post.R` after it when present, for CRAN-only R packages |
 
 ## Reproducible R scripts and rule reports
 
-Every R script that starts with `snake_init()` leaves two things in the output folder:
+Every R script that starts with `snake_init()`, and every Python script that starts with
+`start_job(snakemake)`, leaves two things in the output folder:
 
-- `reproduce/<module>/<job>.R`: the job as a plain R script. The top sets `OUT` (the
+- `reproduce/<module>/<job>.R` (or `.py`): the job as a plain R (or Python) script. The top sets `OUT` (the
   output folder) and builds the `snakemake` object with every input, output, param and
   config value written out; the rest is the rule's script unchanged. The scripts and
   helpers it needs are copied to `reproduce/core/R` and `reproduce/workflow/`, so the
@@ -43,7 +45,8 @@ calls `build_rule_reports()`, which writes `reports/rules/<module>/<rule>/<rule>
 `.docx` and `_notion.docx`: methods (rule docstring and script header), settings,
 software versions, then per job its inputs, figures and tables with numbered legends.
 Figures and tables with no recorded legend are found in the job's outputs and named
-from the file name. Python scripts are not covered yet.
+from the file name. The methods text comes from the rule's docstring and the script's
+`Methods:` header section (R comment header or Python docstring), else its purpose line.
 
 Config keys (pipeline `config.yaml`, `export:` block): `r_scripts`, `reports` (both
 default true), `report_max_rows`, `report_max_figures`, `report_max_tables`.

@@ -158,3 +158,60 @@ def test_rule_report_from_records(tmp_path):
     assert "Table 1. Significant genes. (2 rows; `results/analysis/de/CD4/CD4__results_filtered.tsv`)" in md
     assert "Table 2. CD4: extra table" in md
     assert "obj.qs2" in md and "| Seurat | 5.1.0 |" in md
+
+
+def test_python_job_export_runs(tmp_path):
+    import json
+    import subprocess
+
+    pytest.importorskip("snakemake")
+    try:
+        from snakemake.io import Namedlist
+    except ImportError:
+        from snakemake.io.container import Namedlist
+
+    from snake_core import job
+
+    scripts = tmp_path / "pipe" / "workflow" / "modules" / "m" / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "s.py"
+    script.write_text('"""s: test.\n\nMethods:\n    Values were written.\n"""\n'
+                      "from snake_core.job import start_job, record_figure\n"
+                      "start_job(snakemake)\n"
+                      "open(snakemake.output.out, 'w').write(str(snakemake.params.n) + snakemake.input[0])\n")
+    root = str(tmp_path / "out")
+    inp = os.path.join(root, "results", "in.txt")
+
+    def nl(**kw):
+        return Namedlist(fromdict=kw)
+
+    class Smk:
+        input = nl(a=inp)
+        output = nl(out=os.path.join(root, "results", "m", "out.txt"))
+        params = nl(n=3, opts={"k": [1, 2], "flag": True})
+        wildcards = nl(sample="S1")
+        resources = nl(mem_mb=100)
+        log = [os.path.join(root, "logs", "m", "s__S1.log")]
+        threads = 1
+        rule = "s"
+        config = {"project": {"name": "p"}, "export": {}}
+        scriptdir = str(scripts)
+
+    loc = job.job_location(Smk.log[0])
+    assert loc == {"root": root, "module": "m", "job": "s__S1"}
+    job.start_job_record(Smk, loc, str(script))
+    job.record_figure(os.path.join(root, "f.png"), "A figure.")
+    rec = json.load(open(os.path.join(root, "records", "m", "s__S1.json")))
+    assert rec["params"]["opts"] == {"k": [1, 2], "flag": True} and rec["items"][0]["caption"] == "A figure."
+    job._JOB["file"] = None  # do not finish this test process's record at exit
+
+    dest = job.export_py_job(Smk, loc, str(script))
+    text = open(dest).read()
+    assert "os.path.join(OUT, 'results/in.txt')" in text and "os.path.join(RERUN, 'results/m/out.txt')" in text
+    os.makedirs(os.path.dirname(inp))
+    open(inp, "w").write("x")
+    subprocess.run([sys.executable, dest], check=True, cwd=tmp_path)
+    assert open(os.path.join(root, "rerun", "results", "m", "out.txt")).read() == "3" + inp
+
+    from snake_core.rule_reports import script_description
+    assert script_description(str(script)) == "Values were written."

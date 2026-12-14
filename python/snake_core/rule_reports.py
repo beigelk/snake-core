@@ -57,6 +57,8 @@ def script_description(path):
     """
     if not path or not os.path.exists(path):
         return ""
+    if path.endswith(".py"):
+        return _py_description(path)
     sections, current = {}, None
     with open(path) as fh:
         for line in fh:
@@ -78,6 +80,25 @@ def script_description(path):
     if out and not sections.get("Methods") and not out.endswith("."):
         out += "."
     return out
+
+
+def _py_description(path):
+    """Methods text of a Python script's docstring: its ``Methods:`` section, else the first paragraph."""
+    import ast
+
+    try:
+        with open(path) as fh:
+            doc = ast.get_docstring(ast.parse(fh.read())) or ""
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    m = re.search(r"^Methods:[ \t]*\n?(.*?)(?=^\S[^\n]*:\s*$|^[A-Z][a-z]+:\s|\Z)", doc, re.M | re.S)
+    if m:
+        paras = re.split(r"\n\s*\n", m.group(1).strip())
+        return "\n\n".join(" ".join(p.split()) for p in paras if p.strip())
+    first = doc.strip().split("\n\n")[0]
+    first = " ".join(first.split())
+    first = re.sub(r"^\w+: ", "", first)  # "rule_name: what it does"
+    return first[:1].upper() + first[1:] if first else ""
 
 
 def flatten_settings(value, prefix=""):
@@ -176,7 +197,7 @@ def rule_report(records, root, docstring="", project="", max_rows=15, max_figure
     script = first.get("script")
     if script:
         r.text(f"Script: `{os.path.join(*script.split(os.sep)[-4:])}`. "
-               f"Standalone copies of each job: `reproduce/{module}/<job>.R`.")
+               f"Standalone copies of each job: `reproduce/{module}/<job>{os.path.splitext(script)[1]}`.")
 
     # Settings shared by every job, and the ones that differ
     keys = list(dict.fromkeys(k for rec in records for k in (rec.get("params") or {})))
@@ -193,10 +214,12 @@ def rule_report(records, root, docstring="", project="", max_rows=15, max_figure
 
     r.heading("Software", 2)
     pk = first.get("packages") or {}
-    r.text(f"R {first.get('r_version', '')}" + (f", {first.get('threads')} thread(s)" if first.get("threads") else "") + ".")
+    lang = first.get("language", "R")
+    version = first.get("version") or first.get("r_version", "")
+    r.text(f"{lang} {version}" + (f", {first.get('threads')} thread(s)" if first.get("threads") else "") + ".")
     if pk:
-        r.table(pd.DataFrame({"package": list(pk), "version": list(pk.values())}), caption="R packages attached",
-                max_rows=60)
+        r.table(pd.DataFrame({"package": list(pk), "version": list(pk.values())}),
+                caption="R packages attached" if lang == "R" else "Python packages imported", max_rows=60)
 
     r.heading("Results")
     if len(records) > 1:
