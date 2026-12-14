@@ -92,10 +92,18 @@ start_job_record <- function(smk, loc, script = NULL) {
   reg.finalizer(.snake_job, function(e) {
     pk <- utils::sessionInfo()$otherPkgs
     if (!is.null(pk)) e$record$packages <- lapply(pk, function(p) p$Version)
-    e$record$status <- "finished"
+    e$record$status <- if (isTRUE(e$failed)) "failed" else "finished"
     e$record$finished <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
     try(.write_record(), silent = TRUE)
   }, onexit = TRUE)
+  # A script that stops with an error is marked failed (Rscript only: an
+  # interactive session is never quit)
+  if (!interactive()) {
+    options(error = function() {
+      .snake_job$failed <- TRUE
+      q("no", status = 1, runLast = FALSE)
+    })
+  }
   invisible()
 }
 

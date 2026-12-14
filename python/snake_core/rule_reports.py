@@ -34,8 +34,17 @@ import pandas as pd
 from snake_core.report import Report
 
 
+def _outputs_exist(rec):
+    """True when every output path of the record exists (Snakemake removes a failed job's)."""
+    for v in (rec.get("output") or {}).values():
+        for p in (v if isinstance(v, list) else [v]):
+            if isinstance(p, str) and p and not os.path.exists(p):
+                return False
+    return True
+
+
 def load_records(root):
-    """Every finished job record under ``<root>/records``, as dicts."""
+    """Every finished job record under ``<root>/records`` whose outputs exist, as dicts."""
     out = []
     for path in sorted(glob.glob(os.path.join(root, "records", "*", "*.json"))):
         try:
@@ -43,7 +52,7 @@ def load_records(root):
                 rec = json.load(fh)
         except (OSError, ValueError):
             continue
-        if rec.get("status") == "finished":
+        if rec.get("status") == "finished" and _outputs_exist(rec):
             out.append(rec)
     return out
 
@@ -102,7 +111,7 @@ def _py_description(path):
         return "\n\n".join(_join_lines(p) for p in paras if p.strip())
     first = doc.strip().split("\n\n")[0]
     first = " ".join(first.split())
-    first = re.sub(r"^\w+: ", "", first)  # "rule_name: what it does"
+    first = re.sub(r"^(Rule |Checkpoint )?\w+: ", "", first)  # "rule_name: what it does"
     return first[:1].upper() + first[1:] if first else ""
 
 
