@@ -207,12 +207,16 @@ snake_main() {
     # ~/R/<platform>-library/<version>) would put packages built for another
     # R first on .libPaths() and break loading (e.g. "unable to load shared
     # object .../magrittr.so"). software.r_library still adds a library on
-    # purpose. Set KEEP_R_LIBS=1 to keep them.
+    # purpose. Your ~/.Rprofile and ~/.Renviron are skipped too: one that
+    # activates renv (or sets a library) swaps in another package library.
+    # Set KEEP_R_LIBS=1 to keep all of them.
     if [[ "$(yq -r '.software.mode // "conda"' "$config")" != none && -z "${KEEP_R_LIBS:-}" ]]; then
         [[ -n "${R_LIBS:-}${R_LIBS_USER:-}" ]] && log "INFO" "Ignoring R_LIBS/R_LIBS_USER from your shell so R uses the conda env's packages (KEEP_R_LIBS=1 keeps them)"
         unset R_LIBS
         # a folder that does not exist: R then skips the user library
         export R_LIBS_USER="$PWD/.snakemake/no-r-user-library"
+        # empty startup files instead of ~/.Rprofile, ~/.Renviron (and a project .Rprofile)
+        export R_PROFILE_USER=/dev/null R_ENVIRON_USER=/dev/null
     fi
     export SNAKE_CORE="$CORE_DIR"
     export PYTHONPATH="${CORE_DIR}/python${PYTHONPATH:+:$PYTHONPATH}"
