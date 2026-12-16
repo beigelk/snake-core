@@ -217,3 +217,23 @@ def test_python_job_export_runs(tmp_path):
 
     from snake_core.rule_reports import script_description
     assert script_description(str(script)) == "Values were written."
+
+
+def test_missing_named_conda_env_is_reported(tmp_path, monkeypatch):
+    import snake_core.software as sw
+
+    fake = tmp_path / "conda"
+    fake.write_text('#!/bin/sh\necho \'{"envs": ["/opt/conda", "/opt/conda/envs/sb-ingest"]}\'\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("SNAKE_SKIP_ENV_CHECK", raising=False)
+    monkeypatch.setattr(sw, "_CONDA_ENVS", None)
+    monkeypatch.setattr(sw, "MISSING_ENVS", [])
+    cfg = {"software": {"mode": "conda", "env_prefix": "sb"}}
+    sw.module_env("ingest", cfg, "/m")
+    assert sw.missing_envs_message() is None
+    sw.module_env("qc", cfg, "/m", "r")
+    sw.module_env("qc", cfg, "/m", "r")
+    sw.module_env("extra", cfg, "/m", required=False)  # optional: a warning only
+    assert sw.MISSING_ENVS == ["sb-qc-r"]
+    assert "create_module_envs.sh --missing" in sw.missing_envs_message()
